@@ -103,7 +103,7 @@ from contextlib import asynccontextmanager
 @asynccontextmanager
 async def lifespan(app):
  initialize(); yield
-app=FastAPI(title='WorkAssist V0.8.1',version='0.8.1',lifespan=lifespan)
+app=FastAPI(title='WorkAssist V0.8.1 – Hotfix 1',version='0.8.1+hotfix1',lifespan=lifespan)
 # All mutations use JSON and a custom header to prevent cross-origin form submission.
 @app.middleware('http')
 async def security(request:Request,call_next):

@@ -1,0 +1,64 @@
+TAP version 13
+# Subtest: withdrawal prevents advancing and replaces active content
+ok 1 - withdrawal prevents advancing and replaces active content
+  ---
+  duration_ms: 3.564981
+  type: 'test'
+  ...
+# Subtest: ordinary version update is distinct from withdrawal
+ok 2 - ordinary version update is distinct from withdrawal
+  ---
+  duration_ms: 3.14493
+  type: 'test'
+  ...
+# Subtest: network, revoked permission and expired session fail closed
+ok 3 - network, revoked permission and expired session fail closed
+  ---
+  duration_ms: 4.440585
+  type: 'test'
+  ...
+# Subtest: current revision stays active, background polling detects withdrawal even during pause
+ok 4 - current revision stays active, background polling detects withdrawal even during pause
+  ---
+  duration_ms: 1.442563
+  type: 'test'
+  ...
+# Subtest: late response cannot interrupt a new task
+ok 5 - late response cannot interrupt a new task
+  ---
+  duration_ms: 1.509531
+  type: 'test'
+  ...
+# Subtest: offline event stops current work immediately
+ok 6 - offline event stops current work immediately
+  ---
+  duration_ms: 1.246282
+  type: 'test'
+  ...
+# Subtest: invalid instruction (including missing media) stops work and prevents advancing
+ok 7 - invalid instruction (including missing media) stops work and prevents advancing
+  ---
+  duration_ms: 1.009652
+  type: 'test'
+  ...
+# Subtest: Only strict UUID hashes accepted
+ok 8 - Only strict UUID hashes accepted
+  ---
+  duration_ms: 1.499827
+  type: 'test'
+  ...
+# Subtest: Pasted link cannot redirect to another site or inject credentials
+ok 9 - Pasted link cannot redirect to another site or inject credentials
+  ---
+  duration_ms: 0.393452
+  type: 'test'
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 99.273551

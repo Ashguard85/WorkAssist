@@ -32,7 +32,9 @@ def reserve_attempt(engine, table, kind, identity, limit, seconds=300):
             'window': current,
             'count': case((table.c.window == current, table.c.count + 1), else_=1),
         }, where=or_(table.c.window != current, table.c.count < limit))
-        if c.execute(q).rowcount != 1:
+        # INSERT rowcount is driver-dependent (e.g. -1 even after success).
+        # RETURNING yields one row if reserved, none if the WHERE rejected it.
+        if c.execute(q.returning(table.c.key)).scalar_one_or_none() is None:
             raise HTTPException(429, 'Zu viele Anmeldeversuche. Bitte versuche es später erneut.',
                                 headers={'Retry-After': str(seconds - int(time.time()) % seconds or seconds)})
     return key, current
