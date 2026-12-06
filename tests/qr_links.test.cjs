@@ -1,0 +1,5 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const vm=require('node:vm');const fs=require('node:fs');const path=require('node:path');
+const ctx=vm.createContext({URL});vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/static/exports.js'),'utf8'),ctx);
+const id='12345678-1234-1234-1234-123456789abc';const base='https://workassist.test';
+test('Only strict UUID hashes accepted',()=>{assert.equal(ctx.instructionIdFromHash('#anleitung='+id),id);for(const h of ['#anleitung=../x','#anleitung='+id+'&x=1','#anleitung='+id+'%20','#anleitung=bad'])assert.equal(ctx.instructionIdFromHash(h),null);});
+test('Pasted link cannot redirect to another site or inject credentials',()=>{assert.equal(ctx.instructionIdFromLink(base+'/#anleitung='+id,base),id);for(const link of ['https://evil.test/#anleitung='+id,base+'/x#anleitung='+id,base+'/?x=1#anleitung='+id,'https://x@workassist.test/#anleitung='+id,'javascript:alert(1)'])assert.equal(ctx.instructionIdFromLink(link,base),null);});

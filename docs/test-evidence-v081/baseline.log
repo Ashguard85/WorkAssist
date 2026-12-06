@@ -1,0 +1,113 @@
+.........FFFFF..............                                             [100%]
+=================================== FAILURES ===================================
+_________________ test_R08_01_label_maximum_title_single_page __________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f6896593650>
+
+    def test_R08_01_label_maximum_title_single_page(monkeypatch):
+        monkeypatch.setenv('PUBLIC_BASE_URL', BASE)
+        with TestClient(app, headers=H) as c:
+            d = content(); d['title'] = 'W' * 200; d['code'] = uid() + 'ABCD'
+            v, _ = publish(c, d)
+            r = c.get(f'/api/v1/versions/{v}/export/pdf?layout=label')
+            assert r.status_code == 200, r.text
+            n = len(PdfReader(io.BytesIO(r.content)).pages)
+>           assert n == 1, f'Ein A5-Etikett muss auf eine Seite passen; tatsächlich {n} Seiten.'
+E           AssertionError: Ein A5-Etikett muss auf eine Seite passen; tatsächlich 2 Seiten.
+E           assert 2 == 1
+
+tests/test_review_v08.py:24: AssertionError
+___________________ test_R08_02_label_multiline_single_page ____________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f68972f3bd0>
+
+    def test_R08_02_label_multiline_single_page(monkeypatch):
+        monkeypatch.setenv('PUBLIC_BASE_URL', BASE)
+        with TestClient(app, headers=H) as c:
+            d = content(); d['title'] = 'A\n' * 99 + 'B'
+            v, _ = publish(c, d)
+            r = c.get(f'/api/v1/versions/{v}/export/pdf?layout=label')
+            assert r.status_code == 200, r.text
+            n = len(PdfReader(io.BytesIO(r.content)).pages)
+>           assert n == 1, f'Ein A5-Etikett muss auf eine Seite passen; tatsächlich {n} Seiten.'
+E           AssertionError: Ein A5-Etikett muss auf eine Seite passen; tatsächlich 10 Seiten.
+E           assert 10 == 1
+
+tests/test_review_v08.py:35: AssertionError
+________________ test_R08_03_technical_symbol_preserved_in_pdf _________________
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7f689645c9e0>
+
+    def test_R08_03_technical_symbol_preserved_in_pdf(monkeypatch):
+        monkeypatch.setenv('PUBLIC_BASE_URL', BASE)
+        with TestClient(app, headers=H) as c:
+            d = content(); d['steps'][0]['simple'] = 'Kontrolliere ⌀ 4 mm.'
+            v, _ = publish(c, d)
+            for layout in ('full', 'visual'):
+                r = c.get(f'/api/v1/versions/{v}/export/pdf?layout={layout}')
+                assert r.status_code == 200, r.text
+                text = ' '.join(p.extract_text() for p in PdfReader(io.BytesIO(r.content)).pages)
+>               assert '⌀ 4 mm' in text, f'{layout}: Durchmesserzeichen fehlt im extrahierten Text: {text[-120:]!r}'
+E               AssertionError: full: Durchmesserzeichen fehlt im extrahierten Text: 'ffnen (Anmeldung erforderlich).\nKeine Materialien oder Werkzeuge angegeben.\n1 / 1 | Arbeitsschritt\nKontrolliere ■ 4 mm.\n'
+E               assert '⌀ 4 mm' in 'WorkAssist | Arbeitsanleitung\nRevision 1 | Veröffentlicht | Gültigkeit digital prüfen\nSeite 1\nMaterial vorbereiten...(Anmeldung erforderlich).\nKeine Materialien oder Werkzeuge angegeben.\n1 / 1 | Arbeitsschritt\nKontrolliere ■ 4 mm.\n'
+
+tests/test_review_v08.py:47: AssertionError
+_____________ test_R08_04_invisible_only_fields_cannot_be_released _____________
+
+    def test_R08_04_invisible_only_fields_cannot_be_released():
+        with TestClient(app, headers=H) as c:
+            login(c, 'redaktion'); d = content()
+            d['title'] = '\u200b\u200b'; d['steps'][0]['simple'] = '\u200b'
+            r = c.post('/api/v1/instructions', json=d)
+            if r.status_code == 422:
+                return
+            assert r.status_code == 201, r.text
+            v = r.json()['id']
+            r = c.post(f'/api/v1/versions/{v}/submit', json={'revision': 1})
+>           assert r.status_code == 422, f'Unsichtbare Pflichtinhalte wurden zur Prüfung zugelassen: HTTP {r.status_code}.'
+E           AssertionError: Unsichtbare Pflichtinhalte wurden zur Prüfung zugelassen: HTTP 200.
+E           assert 200 == 422
+E            +  where 200 = <Response [200 OK]>.status_code
+
+tests/test_review_v08.py:60: AssertionError
+____________________ test_R08_05_missing_media_fail_closed _____________________
+
+    def test_R08_05_missing_media_fail_closed():
+        # Fault injection: simulate an incomplete restore, not a normal UI delete.
+        with TestClient(app, headers=H) as c, TestClient(app, headers=H) as p:
+            a, v, i = sample(c)
+            with engine.begin() as db:
+                db.execute(delete(assets).where(assets.c.id == a))
+            login(p, 'arbeit')
+            status = p.get(f'/api/v1/published/{i}/status?version={v}')
+            item = p.get(f'/api/v1/published/{i}')
+>           assert status.status_code in (404, 409, 422) or (status.status_code == 200 and status.json().get('status') != 'current'), f'Fehlendes Medium: Status {status.json()}, Detail HTTP {item.status_code}.'
+E           AssertionError: Fehlendes Medium: Status {'status': 'current'}, Detail HTTP 200.
+E           assert (200 in (404, 409, 422) or (200 == 200 and 'current' != 'current'))
+E            +  where 200 = <Response [200 OK]>.status_code
+E            +  and   200 = <Response [200 OK]>.status_code
+E            +  and   'current' = <built-in method get of dict object at 0x7f6894290c00>('status')
+E            +    where <built-in method get of dict object at 0x7f6894290c00> = {'status': 'current'}.get
+E            +      where {'status': 'current'} = json()
+E            +        where json = <Response [200 OK]>.json
+
+tests/test_review_v08.py:72: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_review_v08.py::test_R08_01_label_maximum_title_single_page - AssertionError: Ein A5-Etikett muss auf eine Seite passen; tatsächlich 2 Seiten.
+assert 2 == 1
+FAILED tests/test_review_v08.py::test_R08_02_label_multiline_single_page - AssertionError: Ein A5-Etikett muss auf eine Seite passen; tatsächlich 10 Seiten.
+assert 10 == 1
+FAILED tests/test_review_v08.py::test_R08_03_technical_symbol_preserved_in_pdf - AssertionError: full: Durchmesserzeichen fehlt im extrahierten Text: 'ffnen (Anmeldung erforderlich).\nKeine Materialien oder Werkzeuge angegeben.\n1 / 1 | Arbeitsschritt\nKontrolliere ■ 4 mm.\n'
+assert '⌀ 4 mm' in 'WorkAssist | Arbeitsanleitung\nRevision 1 | Veröffentlicht | Gültigkeit digital prüfen\nSeite 1\nMaterial vorbereiten...(Anmeldung erforderlich).\nKeine Materialien oder Werkzeuge angegeben.\n1 / 1 | Arbeitsschritt\nKontrolliere ■ 4 mm.\n'
+FAILED tests/test_review_v08.py::test_R08_04_invisible_only_fields_cannot_be_released - AssertionError: Unsichtbare Pflichtinhalte wurden zur Prüfung zugelassen: HTTP 200.
+assert 200 == 422
+ +  where 200 = <Response [200 OK]>.status_code
+FAILED tests/test_review_v08.py::test_R08_05_missing_media_fail_closed - AssertionError: Fehlendes Medium: Status {'status': 'current'}, Detail HTTP 200.
+assert (200 in (404, 409, 422) or (200 == 200 and 'current' != 'current'))
+ +  where 200 = <Response [200 OK]>.status_code
+ +  and   200 = <Response [200 OK]>.status_code
+ +  and   'current' = <built-in method get of dict object at 0x7f6894290c00>('status')
+ +    where <built-in method get of dict object at 0x7f6894290c00> = {'status': 'current'}.get
+ +      where {'status': 'current'} = json()
+ +        where json = <Response [200 OK]>.json
+5 failed, 23 passed in 16.29s
