@@ -1,3 +1,19 @@
+# V0.9.0 – 07.12.2026
+
+- GUI-Review: Fokus, Sprunglink, Root-Schrift, responsive Tabellen, Statusmeldungen, Formularsemantik, Vorlesestopp, Textalternativen.
+- Persönlicher Passwortwechsel mit aktueller Passwortprüfung, Rate Limit und Widerruf aller Sitzungen.
+- Keine Passwort-/Code-Echos bei Auth-Validierungsfehlern; Sicherheitsheader auch bei frühem CSRF-Header-Fehler, Revalidierung statischer Dateien.
+- Kein neues Schema. V0.8.2-Migration und Hotfix erhalten.
+- Keine Produktivfreigabe; siehe Barrierefreiheit.md und Pilotfreigabe.md.
+
+# V0.8.2 – 06.12.2026
+
+- Auf V0.8.1 Hotfix 1 aufgebaut, keine neuen Fachfunktionen.
+- Alembic-Migrationshistorie, zentraler DB-Code, SHA-256-Prüfsummen und Integritätsaudit.
+- Vier Indizes, SQL-Bereichsfilter, RETURNING für bedingte Updates.
+- PostgreSQL-Teststack und Restore-Hashprüfung vorbereitet; reale Ausführung ausstehend.
+- 53 Python- und 9 Node-Tests bestanden, SQLite-Upgrade mit 16 unveränderten Bestandstabellen.
+
 # V0.8.1 – 05.12.2026
 
 - R01: Medienreferenzen, Länge und Arbeitsgruppenbezug bei Publikationsvalidierung prüfen; Player unterbricht ungültige Anleitungen.

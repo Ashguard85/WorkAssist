@@ -1,25 +1,27 @@
-# WorkAssist V0.8.1 – Testprotokoll
-Datum: 05.12.2026. Keine Produktivfreigabe.
-
-## Tatsächlich ausgeführte Tests
+# WorkAssist V0.9.0 – Testprotokoll
+Datum 07.12.2026 · Basis V0.8.2 · Keine Produktivfreigabe
 
 | Prüfung | Ergebnis |
 |---|---|
-| Unveränderte V0.8 mit 12 Review-Tests | 23/28 Python-Tests bestanden, 5 erwartete Fehler reproduziert (16,29 s) |
-| V0.8.1 mit unveränderten Review-Tests | 28/28 Python-Tests bestanden (16,40 s) |
-| V0.8.1 mit 17 zusätzlichen Grenzfalltests | 45/45 Python-Tests bestanden (20,64 s) |
-| Node-Logiktests (inkl. neuem Test für invalid-Status) | 9/9 bestanden |
-| Python/JS/Shell-Syntax | Bestanden |
-| SQLite-Upgrade V0.8 → V0.8.1, mit Bestand inkl. Stammdaten, Medien, Revisionen, Arbeitsplatz | 16/16 Bestandstabellen unverändert; SQLite integrity_check ok |
-| PDF-Render (pdftoppm) | Volle und visuelle Anleitung mit Durchmesserzeichen sowie Etikett mit 200 W geprüft |
-| QR-Decodierung gerenderter Etiketten (OpenCV) | 3/3, erwartete URL korrekt (Maximaltitel, mehrzeiliger Titel, technische Zeichen) |
-| Echter Browser | System-Chromium gestartet, Navigation zu lokalem Testserver blockiert: ERR_BLOCKED_BY_ADMINISTRATOR |
-| Docker/PostgreSQL/OpenShift | Tools fehlen, nicht ausgeführt |
-| Backup/Restore, Last, WCAG/PDF-UA, Zielgruppe | Nicht ausgeführt |
+| Ausgangsstand Python | 53/53 bestanden |
+| Release Python / API | 56/56 bestanden |
+| Node.js Logiktests | 9/9 bestanden |
+| SQLite Upgrade aus V0.8.2 | 18/18 Tabellen unverändert, 24 Integritätszähler 0 |
+| Chromium GUI | 18 Ansichten × 4 Breiten; zusätzliche Textskalierung 200 % bei 1280 CSS-Pixeln; keine JS-Seitenfehler; in-process API-Brücke |
+| Python-/JavaScript-/Shell-Syntax | Bestanden |
+| PostgreSQL / Docker / OpenShift / Restore / Last | Offen; keine lokale Laufzeit verfügbar |
+| Echter HTTP-Browserlauf | Blockiert: ERR_BLOCKED_BY_ADMINISTRATOR |
+| Tatsächlicher Screenreader, vollständige WCAG-AA-Konformität, Zielgruppenabnahme | Offen |
 
-## Regressionen
-Die zwölf originalen Review-Tests wurden unverändert übernommen. Alle fünf vormals fehlgeschlagenen Fälle bestehen jetzt. 17 zusätzliche Python-Testfälle (inklusive parametrisierter Fälle) prüfen fehlende, verkürzte und fremd zugeordnete Medien auf allen Player- und Exportpfaden, unsichtbare Unicode-Zeichen, NFC-Normalisierung und ungültige Altveröffentlichungen, technische Zeichen in mehreren PDF-Layouts, explizite Ablehnung nicht unterstützter Zeichen und Etiketten mit Bild und langer Anleitungsnummer. Der zusätzliche Node-Test prüft die Sperre bei `invalid`.
+65 automatisierte Python- und Node-Tests; GUI-Prüfungen zusätzlich, nicht in dieser Zahl enthalten. Keine Zusage vollständiger Fehlerfreiheit. Original-ZIP V0.8.2 unverändert (SHA-256). Die GUI-Prüfung nutzt den echten Anwendungscode und die echte API auf SQLite; Cookie-Transport, CSP, native Media-Uploads und Kamera sind in dieser Brücke nicht geprüft. Testfälle arbeiten ausschliesslich mit temporären Datenbanken und Beispieldaten.
 
-54 automatisierte Testfälle insgesamt (45 Python + 9 JS), keine Fehler in diesen Testläufen. Keine Aussage über vollständige Codeabdeckung oder Fehlerfreiheit. Rohprotokolle unter `docs/test-evidence-v081/`. Original-ZIPs unverändert (SHA-256 geprüft).
+## Neue API-Testfälle
+1. Passwortwechsel erfordert aktuelles Passwort, verwirft zu kurze/identische Passwörter, widerruft beide bestehenden Sitzungen und sperrt das alte Passwort.
+2. Passwortwechsel erfordert gültige Authentifizierung und Mutation-Header.
+3. Ungültige Authentifizierungseingaben geben keine Geheimnisse zurück; früh abgewiesene Mutation erhält Sicherheitsheader.
 
-Medienprüfung deckt Existenz, gespeicherte Länge und Gruppenzuordnung ab. Gleich lange beschädigte Dateien werden nicht zuverlässig erkannt; kein vollständiger Hash-/Restore-Test. Browser-Logiktest ersetzt keinen E2E-Test. PDF-Schrift und PostgreSQL-Abfragen müssen im Docker-Image praktisch bestätigt werden.
+## GUI-Prüfungen
+`CHROMIUM_PATH=/usr/bin/chromium python tests/browser_accessibility.py` – Prüfergebnisse und Screenshots in `docs/test-evidence-v090/`. Ein Durchlauf erkannte einen Sprunglink-/Fokusbefund, der korrigiert wurde. Die Node-Teststubs kollidierten zunächst mit dem direkt gebundenen Sprunglink; dieser wurde in den bestehenden delegierten Klickhandler integriert, ohne Tests zu entfernen. Der abschliessende Nachweis steht in den Rohlogs.
+
+## Nachtest auf dem Zielsystem
+Siehe `Pilotfreigabe.md` sowie die zehn A11Y-Prüfungen in `Barrierefreiheit.md`. Besonders: alle Rollen, Passwortwechsel mit einem separaten Testkonto, bestehende QR-Codes und Exporte, Anleitungsrückzug bei laufender Arbeit, Datensicherung, Restore, HTTPS und Geräte. Vor produktiver Nutzung MFA/Recovery/Upload-Schutz und die vollständigen WCAG-Prüfungen abschliessen.

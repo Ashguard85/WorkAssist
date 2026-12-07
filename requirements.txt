@@ -7,3 +7,5 @@ Pillow>=11.3,<13
 
 reportlab==4.4.9
 qrcode==8.2
+
+alembic==1.18.4

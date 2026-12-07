@@ -1,12 +1,8 @@
-# WorkAssist V0.8.1 – Review-Status
-
-| Befund | Stand |
-|---|---|
-| R01: fehlende Medien | Korrigiert, API-Tests inkl. gekürzter Datei und falscher Gruppe bestanden; Player-Logiktest bestanden |
-| R02: technische PDF-Zeichen | Korrigiert, Unicode-Schrift, explizite Fehlermeldung bei fehlender Zeichenabdeckung; Render-/Textprüfung bestanden |
-| R03: unsichtbare Pflichtinhalte | Korrigiert, NFC und sichtbare Zeichen; neue und alte Inhalte geprüft |
-| R04: mehrseitige A5-Etiketten | Korrigiert, feste Seite und QR-Grösse; Grenzfälle und QR-Decodierung bestanden |
-
-Keine Änderung der Datenbankstruktur, keine neuen Fachfunktionen. FastAPI/JS, Brändi-Design und Datenschutz bleiben erhalten. Die 5 ursprünglichen Review-Fehler sind in der geprüften Umgebung behoben. Keine nachgewiesenen Regressionen in 54 automatisierten Fällen.
-
-Nicht abgeschlossen: A03 (Migrationen/FK), A04 (Objektspeicher/Quoten), S02 (TLS/MFA/Passwortmanagement), S05 (Malwareprüfung), D01/D02/T01 (Docker/PostgreSQL, vollständige Restore- und Medienintegritätsprüfung, Last und Browser), U01 (WCAG/PDF-UA und Zielgruppenprüfung), Q01/O01 (weitere Fachfunktionen). Weitere bekannte Risiken siehe `docs/Review-V08.md` und `docs/Review-Status-V08.md`. Nicht als Pilot- oder Produktionsfreigabe zu verstehen.
+# V0.9.0 – Review-Status
+- BUG-082-01, R01–R04: bestehende Korrekturen erhalten; Regressionstests bestanden; Details im Testprotokoll.
+- U01: konkrete GUI-Korrekturen, 18 Ansichten mit DOM-/Layout-Prüfung; vollständiges WCAG-AA-Audit, tatsächlicher Screenreader, Untertitel und PDF/UA offen.
+- S02: eigener Passwortwechsel und Sitzungwiderruf implementiert; HTTPS-Proxy, MFA, Recovery und administrativer Reset offen.
+- S05/A04: Schadsoftwareprüfung, globale Speicherquoten und separate Medienablage offen.
+- A01/A03: modulare DB und Alembic erhalten; vollständige FK-Migration und weitere Modularisierung offen.
+- D01/D02/T01: isolierte PostgreSQL-Tests und Restore-Check vorhanden, echter Docker/PostgreSQL-/Restore-/Lasttest und HTTP-E2E offen.
+- V0.9.0 ist Pilotvorbereitung, nicht Pilotfreigabe. Offene P0-Punkte stehen in Pilotfreigabe.md.

@@ -8,30 +8,13 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 from contextlib import contextmanager
-from app.security import throttle_table, reserve_attempt, clear_attempt
-from sqlalchemy import LargeBinary, create_engine, MetaData, Table, Column, String, Integer, Text, Boolean, select, insert, update, UniqueConstraint, func
+from app.security import reserve_attempt, clear_attempt
+from sqlalchemy import select, insert, update, func, text
 from sqlalchemy.exc import IntegrityError
 
 BASE=Path(__file__).parent
-DB=os.environ.get('DATABASE_URL','sqlite:///./workassist.db')
-engine=create_engine(DB, connect_args={'check_same_thread':False} if DB.startswith('sqlite') else {}, pool_pre_ping=True)
-md=MetaData()
-auth_attempts=throttle_table(md)
-users=Table('users',md,Column('id',String(36),primary_key=True),Column('username',String(80),unique=True,nullable=False),Column('password',Text,nullable=False),Column('role',String(20),nullable=False),Column('active',Boolean,nullable=False,default=True),Column('language',String(12),nullable=False,default='simple'))
-sessions=Table('sessions',md,Column('token',String(64),primary_key=True),Column('uid',String(36),nullable=False),Column('expires',Integer,nullable=False))
-instructions=Table('instructions',md,Column('id',String(36),primary_key=True),Column('code',String(40),unique=True,nullable=False),Column('published',String(36),nullable=True))
-versions=Table('versions',md,Column('id',String(36),primary_key=True),Column('instruction_id',String(36),nullable=False),Column('number',Integer,nullable=False),Column('state',String(20),nullable=False),Column('content',Text,nullable=False),Column('author',String(36),nullable=False),Column('reviewer',String(36)),Column('updated',String(40),nullable=False),Column('revision',Integer,nullable=False,default=1),UniqueConstraint('instruction_id','number'))
-audit=Table('audit',md,Column('id',String(36),primary_key=True),Column('actor',String(36),nullable=False),Column('action',String(40),nullable=False),Column('target',String(36),nullable=False),Column('at',String(40),nullable=False))
-assets=Table('media_assets',md,Column('id',String(36),primary_key=True),Column('title',String(200),nullable=False),Column('mime',String(80),nullable=False),Column('kind',String(10),nullable=False),Column('size',Integer,nullable=False),Column('width',Integer),Column('height',Integer),Column('data',LargeBinary,nullable=False),Column('author',String(36),nullable=False),Column('created',String(40),nullable=False))
-# Additive V0.7 schema: existing V0.6 tables are unchanged.
-sites=Table('sites',md,Column('id',String(36),primary_key=True),Column('name',String(160),nullable=False,unique=True))
-groups=Table('workgroups',md,Column('id',String(36),primary_key=True),Column('site_id',String(36),nullable=False),Column('department',String(160),nullable=False),Column('name',String(160),nullable=False),UniqueConstraint('site_id','department','name'))
-members=Table('group_members',md,Column('user_id',String(36),primary_key=True),Column('group_id',String(36),primary_key=True))
-scopes=Table('instruction_scope',md,Column('instruction_id',String(36),primary_key=True),Column('group_id',String(36),nullable=False,index=True))
-media_scopes=Table('media_scope',md,Column('asset_id',String(36),primary_key=True),Column('group_id',String(36),nullable=False,index=True))
-profiles=Table('assist_profiles',md,Column('id',String(36),primary_key=True),Column('name',String(160),nullable=False,unique=True),Column('language',String(12),nullable=False),Column('size',String(12),nullable=False),Column('mode',String(12),nullable=False),Column('speech',Boolean,nullable=False))
-profile_links=Table('profile_links',md,Column('user_id',String(36),primary_key=True),Column('profile_id',String(36),nullable=False))
-devices=Table('workstations',md,Column('id',String(36),primary_key=True),Column('name',String(160),nullable=False),Column('user_id',String(36),nullable=False,unique=True),Column('code_hash',String(64),unique=True),Column('code_expires',Integer),Column('registered',Boolean,nullable=False,default=False))
+from app.db import (engine, md, auth_attempts, users, sessions, instructions, versions, audit, assets, sites, groups, members, scopes, media_scopes, profiles, profile_links, devices, media_integrity, hash_expression)
+from app.migration import migrate
 LEGACY='00000000-0000-4000-8000-000000000001'
 LEGACY_SITE='00000000-0000-4000-8000-000000000002'
 roles={'player','editor','reviewer','admin'}
@@ -50,8 +33,9 @@ def must(r):
  return r
 
 def initialize_base():
- md.create_all(engine)
- with engine.begin() as c:
+ migrate(engine)
+ with lifecycle_write() as c:
+  if c.dialect.name=='postgresql': c.execute(text('SELECT pg_advisory_xact_lock(72408201)'))
   if c.execute(select(users.c.id).limit(1)).first(): return
   password=os.getenv('BOOTSTRAP_PASSWORD','')
   if len(password)<12: raise RuntimeError('BOOTSTRAP_PASSWORD mit mindestens 12 Zeichen setzen.')
@@ -64,7 +48,8 @@ def initialize_base():
 
 def initialize():
  initialize_base()
- with engine.begin() as c:
+ with lifecycle_write() as c:
+  if c.dialect.name=='postgresql': c.execute(text('SELECT pg_advisory_xact_lock(72408201)'))
   if not row(c,groups,groups.c.id==LEGACY):
    c.execute(insert(sites).values(id=LEGACY_SITE,name='Bestehender Standort'))
    c.execute(insert(groups).values(id=LEGACY,site_id=LEGACY_SITE,department='Allgemein',name='Bestandsgruppe'))
@@ -103,17 +88,28 @@ from contextlib import asynccontextmanager
 @asynccontextmanager
 async def lifespan(app):
  initialize(); yield
-app=FastAPI(title='WorkAssist V0.8.1 – Hotfix 1',version='0.8.1+hotfix1',lifespan=lifespan)
+app=FastAPI(title='WorkAssist V0.9.0',version='0.9.0',lifespan=lifespan)
+# Never echo submitted passwords or enrollment secrets in validation errors.
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.responses import JSONResponse
+@app.exception_handler(RequestValidationError)
+async def validation_error(request:Request, exc:RequestValidationError):
+ if request.url.path in ('/api/v1/login','/api/v1/password','/api/v1/enroll','/api/v1/users'):
+  return JSONResponse({'detail':'Bitte prüfe deine Eingaben und die erforderliche Passwortlänge.'},status_code=422)
+ return await request_validation_exception_handler(request,exc)
+
 # All mutations use JSON and a custom header to prevent cross-origin form submission.
 @app.middleware('http')
 async def security(request:Request,call_next):
  if request.method in ('POST','PATCH','DELETE','PUT') and request.url.path.startswith('/api/') and request.headers.get('x-workassist')!='1':
   from fastapi.responses import JSONResponse
-  return JSONResponse({'detail':'Ungültige Anfrage.'},status_code=403)
- response=await call_next(request)
+  response=JSONResponse({'detail':'Ungültige Anfrage.'},status_code=403)
+ else: response=await call_next(request)
  response.headers['X-Content-Type-Options']='nosniff'; response.headers['Referrer-Policy']='no-referrer'; response.headers['X-Frame-Options']='DENY'
  response.headers['Content-Security-Policy']="default-src 'self'; img-src 'self' data:; media-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
  if request.url.path.startswith('/api/'): response.headers['Cache-Control']='no-store'
+ elif request.url.path=='/' or request.url.path.startswith('/static/'): response.headers['Cache-Control']='no-cache'
  if os.getenv('COOKIE_SECURE','0')=='1': response.headers['Strict-Transport-Security']='max-age=31536000'
  return response
 
@@ -136,6 +132,9 @@ def userout(u):
   return {**{k:u[k] for k in ('id','username','role','active','language')},'username':d['name'] if d else u['username'],'device':bool(d),'groups':group_list(c,u),'profile':profile_for(c,u)}
 class Login(BaseModel):
  username:str=Field(max_length=80); password:str=Field(max_length=256)
+class PasswordChange(BaseModel):
+ current_password:str=Field(max_length=256)
+ new_password:str=Field(min_length=12,max_length=256)
 class NewUser(Login):
  role:str; language:str='simple'; group_ids:list[str]=Field(default_factory=list,max_length=100)
 class UserChange(BaseModel):
@@ -157,15 +156,15 @@ class Transition(BaseModel):
  revision:int
 
 def validate_media(c,d):
- # Batch metadata/length check, without fetching the binary bodies to Python.
+ # Batch length/hash check in the database; no binary bodies transferred to Python.
  refs=[m for step in d['steps'] for m in step.get('media',[])]
  ids={m['asset_id'] for m in refs}
- lookup={a['id']:a for a in c.execute(select(assets.c.id,assets.c.kind,assets.c.size,func.length(assets.c.data).label('actual_size')).where(assets.c.id.in_(ids))).mappings()} if ids else {}
+ lookup={a['id']:a for a in c.execute(select(assets.c.id,assets.c.kind,assets.c.size,func.length(assets.c.data).label('actual_size'),media_integrity.c.sha256.label('expected_hash'),hash_expression(c,assets.c.data).label('actual_hash')).outerjoin(media_integrity,assets.c.id==media_integrity.c.asset_id).where(assets.c.id.in_(ids))).mappings()} if ids else {}
  for step in d['steps']:
   seen=set()
   for m in step.get('media',[]):
    a=lookup.get(m['asset_id'])
-   if not a or a['size']<=0 or a['actual_size']!=a['size'] or m['asset_id'] in seen or (m['markers'] and a['kind']!='image'):
+   if not a or a['size']<=0 or a['actual_size']!=a['size'] or not a['expected_hash'] or a['actual_hash']!=a['expected_hash'] or m['asset_id'] in seen or (m['markers'] and a['kind']!='image'):
     raise HTTPException(422,'Medium fehlt, ist unvollständig oder enthält ungültige Bildmarkierungen.')
    nonempty(m['description'],'Medienbeschreibung')
    seen.add(m['asset_id'])
@@ -239,14 +238,33 @@ def logout(request:Request,response:Response):
   if session: c.execute(update(devices).where(devices.c.user_id==session['uid']).values(registered=False))
   c.execute(sessions.delete().where(sessions.c.token==token))
  response.delete_cookie('wa_session'); return {'ok':True}
+@app.post('/api/v1/password')
+def change_password(p:PasswordChange,request:Request,response:Response,u=Depends(current)):
+ # Device-only identities have no personal password and must never acquire one.
+ with engine.connect() as c:
+  if row(c,devices,devices.c.user_id==u['id']): raise HTTPException(403,'Gemeinsame Arbeitsplätze haben kein persönliches Passwort.')
+ reserve_attempt(engine,auth_attempts,'password-source',request.client.host if request.client else 'unknown',120)
+ reservation=reserve_attempt(engine,auth_attempts,'password-account',u['id'],10)
+ if not verify(p.current_password,u['password']): raise HTTPException(422,'Das aktuelle Passwort stimmt nicht.')
+ if p.current_password==p.new_password or not p.new_password.strip(): raise HTTPException(422,'Bitte ein anderes, nicht leeres Passwort wählen.')
+ new_hash=pw_hash(p.new_password)
+ with lifecycle_write() as c:
+  fresh=c.execute(select(users).where(users.c.id==u['id']).with_for_update()).mappings().first()
+  if not fresh or not fresh['active'] or fresh['password']!=u['password'] or not row(c,sessions,(sessions.c.uid==u['id']) & (sessions.c.token==digest(request.cookies.get('wa_session',''))) & (sessions.c.expires>int(time.time()))): raise HTTPException(401,'Bitte erneut anmelden.')
+  c.execute(update(users).where(users.c.id==u['id']).values(password=new_hash))
+  c.execute(sessions.delete().where(sessions.c.uid==u['id']))
+  event(c,u['id'],'password_changed',u['id'])
+ response.delete_cookie('wa_session',httponly=True,samesite='strict',secure=os.getenv('COOKIE_SECURE','0')=='1')
+ clear_attempt(engine,auth_attempts,reservation)
+ return {'ok':True}
 @app.get('/api/v1/me')
 def me(u=Depends(current)): return userout(u)
 @app.get('/api/v1/published')
 def published(u=Depends(current)):
  with engine.connect() as c:
   out=[]
-  for i in c.execute(select(instructions)).mappings():
-   if i['published'] and accessible(c,u,i['id']):
+  for i in c.execute(select(instructions).join(scopes,instructions.c.id==scopes.c.instruction_id).where(instructions.c.published.is_not(None),scopes.c.group_id.in_(group_ids(c,u)))).mappings():
+   if i['published']:
     v=row(c,versions,(versions.c.id==i['published']) & (versions.c.state=='published'))
     if v and content_is_valid(c,v,i): out.append(versionout(v,i['code'],c))
   return out
@@ -259,7 +277,7 @@ def published_one(instruction_id:str,u=Depends(current)):
 @app.get('/api/v1/versions')
 def list_versions(u=Depends(require('editor','reviewer'))):
  with engine.connect() as c:
-  return [versionout(v,row(c,instructions,instructions.c.id==v['instruction_id'])['code'],c) for v in c.execute(select(versions).order_by(versions.c.updated.desc())).mappings() if accessible(c,u,v['instruction_id'])]
+  return [versionout(v,row(c,instructions,instructions.c.id==v['instruction_id'])['code'],c) for v in c.execute(select(versions).join(scopes,versions.c.instruction_id==scopes.c.instruction_id).where(scopes.c.group_id.in_(group_ids(c,u))).order_by(versions.c.updated.desc())).mappings()]
 @app.post('/api/v1/instructions',status_code=201)
 def create(p:NewInstruction,u=Depends(require('editor'))):
  d=validated(p.model_dump(exclude={'code','group_id'})); code=nonempty(p.code,'Anleitungsnummer'); i=uid(); v=uid()
@@ -277,8 +295,8 @@ def save(v:str,p:Save,u=Depends(require('editor'))):
   old,parent=locked_version(c,v,u)
   if old['state']!='draft' or old['author']!=u['id']: raise HTTPException(403,'Nur eigene Entwürfe sind bearbeitbar.')
   validate_media(c,d); check_media_scope(c,d,instruction_group(c,old['instruction_id']))
-  result=c.execute(update(versions).where((versions.c.id==v)&(versions.c.revision==p.revision)&(versions.c.state=='draft')).values(content=json.dumps(d,ensure_ascii=False),revision=p.revision+1,updated=now()))
-  if result.rowcount!=1: raise HTTPException(409,'Stand geändert. Bitte neu laden.')
+  result=c.execute(update(versions).where((versions.c.id==v)&(versions.c.revision==p.revision)&(versions.c.state=='draft')).values(content=json.dumps(d,ensure_ascii=False),revision=p.revision+1,updated=now()).returning(versions.c.id))
+  if result.scalar_one_or_none() is None: raise HTTPException(409,'Stand geändert. Bitte neu laden.')
   event(c,u['id'],'save',v)
  return {'revision':p.revision+1}
 @contextmanager
@@ -342,8 +360,8 @@ def transition(v:str,action:str,p:Transition,u=Depends(require('editor','reviewe
   else: raise HTTPException(403,'Dieser Statuswechsel ist nicht erlaubt.')
   if action in ('submit','approve','publish'): validate_release(c,old,parent)
   if action=='withdraw' and parent['published']!=v: raise HTTPException(409,'Die Version ist nicht mehr aktuell.')
-  r=c.execute(update(versions).where((versions.c.id==v)&(versions.c.revision==p.revision)&(versions.c.state==state)).values(state=target,revision=p.revision+1,updated=now(),**vals))
-  if r.rowcount!=1: raise HTTPException(409,'Stand geändert. Bitte neu laden.')
+  r=c.execute(update(versions).where((versions.c.id==v)&(versions.c.revision==p.revision)&(versions.c.state==state)).values(state=target,revision=p.revision+1,updated=now(),**vals).returning(versions.c.id))
+  if r.scalar_one_or_none() is None: raise HTTPException(409,'Stand geändert. Bitte neu laden.')
   if target=='published':
    i=must(row(c,instructions,instructions.c.id==old['instruction_id']))
    if i['published']: c.execute(update(versions).where(versions.c.id==i['published']).values(state='archived',updated=now(),revision=versions.c.revision+1))
@@ -424,7 +442,7 @@ async def media_upload(request:Request,title:str,group_id:str|None=None,u=Depend
  data,mime,kind,w,h=await run_in_threadpool(inspect_media,bytes(buf),mime)
  i=uid(); meta=dict(id=i,title=title,mime=mime,kind=kind,size=len(data),width=w,height=h,created=now())
  with engine.begin() as c:
-  g=choose_group(c,u,group_id); c.execute(insert(assets).values(**meta,data=data,author=u['id'])); c.execute(insert(media_scopes).values(asset_id=i,group_id=g)); event(c,u['id'],'media_upload',i)
+  g=choose_group(c,u,group_id); c.execute(insert(assets).values(**meta,data=data,author=u['id'])); c.execute(insert(media_integrity).values(asset_id=i,sha256=hashlib.sha256(data).hexdigest())); c.execute(insert(media_scopes).values(asset_id=i,group_id=g)); event(c,u['id'],'media_upload',i)
  return {**meta,'group_id':g}
 @app.get('/api/v1/media/{i}/file')
 def media_file(i:str,request:Request,version:str|None=None,u=Depends(require('editor','reviewer','player'))):
@@ -435,7 +453,8 @@ def media_file(i:str,request:Request,version:str|None=None,u=Depends(require('ed
    v=must(row(c,versions,(versions.c.id==version)&(versions.c.state=='published')))
    check_scope(c,u,v['instruction_id']); parent=must(row(c,instructions,instructions.c.id==v['instruction_id']))
    if parent['published']!=version or not content_is_valid(c,v,parent) or not any(m['asset_id']==i for s in json.loads(v['content'])['steps'] for m in s.get('media',[])): raise HTTPException(404,'Medium nicht gefunden.')
-  a=must(c.execute(select(assets.c.size,assets.c.mime).where(assets.c.id==i)).mappings().first()); n=a['size']; mime=a['mime']
+  a=must(c.execute(select(assets.c.size,assets.c.mime,func.length(assets.c.data).label('actual_size'),media_integrity.c.sha256.label('expected_hash'),hash_expression(c,assets.c.data).label('actual_hash')).outerjoin(media_integrity,assets.c.id==media_integrity.c.asset_id).where(assets.c.id==i)).mappings().first()); n=a['size']; mime=a['mime']
+  if n<=0 or a['actual_size']!=n or not a['expected_hash'] or a['actual_hash']!=a['expected_hash']: raise HTTPException(404,'Medium fehlt oder ist beschädigt.')
   headers={'Accept-Ranges':'bytes','Content-Disposition':'inline'}
   range_=request.headers.get('range')
   if range_:
@@ -556,8 +575,8 @@ def enroll(p:Enroll,response:Response,request:Request):
   if not d: raise HTTPException(401,'Code ungültig oder abgelaufen.')
   account=row(c,users,(users.c.id==d['user_id'])&(users.c.active==True))
   if not account: raise HTTPException(401,'Arbeitsplatz nicht verfügbar.')
-  r=c.execute(update(devices).where((devices.c.id==d['id'])&(devices.c.code_hash==h)&(devices.c.code_expires>int(time.time()))).values(code_hash=None,code_expires=None,registered=True))
-  if r.rowcount!=1: raise HTTPException(401,'Code bereits verwendet.')
+  r=c.execute(update(devices).where((devices.c.id==d['id'])&(devices.c.code_hash==h)&(devices.c.code_expires>int(time.time()))).values(code_hash=None,code_expires=None,registered=True).returning(devices.c.id))
+  if r.scalar_one_or_none() is None: raise HTTPException(401,'Code bereits verwendet.')
   c.execute(sessions.delete().where(sessions.c.expires<=int(time.time())))
   if request.cookies.get('wa_session'): c.execute(sessions.delete().where(sessions.c.token==digest(request.cookies['wa_session'])))
   token=secrets.token_urlsafe(32); expires=30*86400

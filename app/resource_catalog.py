@@ -19,13 +19,7 @@ class NewResource(ResourceFields):
 
 def register_resources(app,core):
     # Additive table only, no existing rows or columns changed.
-    catalog=Table('resource_catalog',core.md,
-        Column('id',String(36),primary_key=True),
-        Column('group_id',String(36),ForeignKey('workgroups.id'),nullable=False,index=True),
-        Column('kind',String(12),nullable=False),Column('name',String(160),nullable=False),
-        Column('unit',String(40),nullable=False),Column('reference',String(80),nullable=False),
-        Column('active',Boolean,nullable=False),
-        UniqueConstraint('group_id','kind','name'))
+    from app.db import catalog
     router=APIRouter(prefix='/api/v1',tags=['Material und Werkzeuge'])
     def values(p):
         return {**p.model_dump(exclude={'group_id'}),'name':core.nonblank(p.name),'unit':p.unit.strip(),'reference':p.reference.strip()}
