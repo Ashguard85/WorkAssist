@@ -5,8 +5,22 @@ services:
       DATABASE_URL: postgresql+psycopg://workassist:${DB_PASSWORD:?DB_PASSWORD setzen}@db:5432/workassist
       BOOTSTRAP_PASSWORD: ${BOOTSTRAP_PASSWORD:?BOOTSTRAP_PASSWORD setzen}
       DEMO_DATA: ${DEMO_DATA:-0}
-      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8080}
-      COOKIE_SECURE: ${COOKIE_SECURE:-0}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?PUBLIC_BASE_URL setzen}
+      COOKIE_SECURE: ${COOKIE_SECURE:-1}
+      WA_SECURITY_MODE: ${WA_SECURITY_MODE:-business}
+      WA_MFA_KEY: ${WA_MFA_KEY:-}
+      WA_MFA_KEY_FILE: ${WA_MFA_KEY_FILE:-}
+      WA_IDLE_MINUTES: ${WA_IDLE_MINUTES:-30}
+      WA_CLAMD_HOST: ${WA_CLAMD_HOST-clamav}
+      WA_CLAMD_PORT: ${WA_CLAMD_PORT:-3310}
+      WA_CLAMD_TIMEOUT: ${WA_CLAMD_TIMEOUT:-20}
+      WA_STORAGE_MIB: ${WA_STORAGE_MIB:-10240}
+      WA_GROUP_MIB: ${WA_GROUP_MIB:-2048}
+      WA_EXPORT_MIB: ${WA_EXPORT_MIB:-128}
+      WA_DAILY_EXPORTS: ${WA_DAILY_EXPORTS:-100}
+    networks:
+      - default
+      - scanner
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
@@ -33,5 +47,15 @@ services:
       timeout: 3s
       retries: 12
     restart: unless-stopped
+  clamav:
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    networks:
+      - scanner
+    volumes:
+      - clamav_signatures:/var/lib/clamav
+networks:
+  scanner:
 volumes:
+  clamav_signatures:
   postgres_data:

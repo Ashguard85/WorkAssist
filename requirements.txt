@@ -9,3 +9,6 @@ reportlab==4.4.9
 qrcode==8.2
 
 alembic==1.18.4
+pyotp==2.9.0
+argon2-cffi==25.1.0
+cryptography==48.0.1

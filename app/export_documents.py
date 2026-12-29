@@ -43,8 +43,12 @@ def annotated_image(data, markers):
         if marker['kind']=='circle':
             d.ellipse((x-k,y-k,x+k,y+k),outline=red,width=stroke)
         elif marker['kind']=='arrow':
-            d.line((x-2*k,y-2*k,x,y),fill=red,width=stroke)
-            d.line((x-k,y,x,y,x,y-k),fill=red,width=stroke)
+            # Match the browser's arrow direction at the top and left edges.
+            arm=min(w,h)*.035
+            dx=-arm if x < 3*arm else arm
+            dy=-arm if y < 3*arm else arm
+            d.line((x-2*dx,y-2*dy,x,y),fill=red,width=stroke)
+            d.line((x-dx,y,x,y,x,y-dy),fill=red,width=stroke)
         else:
             d.ellipse((x-k,y-k,x+k,y+k),fill='#405E13',outline='white',width=stroke)
             font=ImageFont.load_default(size=max(9,int(k*1.25)))
